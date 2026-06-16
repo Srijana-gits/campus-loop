@@ -13,7 +13,7 @@
 import { useEffect, useState } from "react";
 import type { User } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
-import { addPost, type FoodPost } from "@/lib/posts";
+import { addPost, markGone, EXPIRY_HOURS, type FoodPost } from "@/lib/posts";
 
 // Only these email domains are allowed to post. We check this in the browser for
 // a friendly message, but the REAL enforcement lives in the database (so it
@@ -34,8 +34,28 @@ function timeAgo(postedAt: Date): string {
   return `${hours} hr ago`;
 }
 
+// How long until this post expires (posted time + EXPIRY_HOURS).
+function expiresIn(postedAt: Date): string {
+  const msLeft = postedAt.getTime() + EXPIRY_HOURS * 60 * 60 * 1000 - Date.now();
+  if (msLeft <= 0) return "expiring…";
+  const totalMinutes = Math.floor(msLeft / 60000);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return hours > 0 ? `expires in ${hours}h ${minutes}m` : `expires in ${minutes}m`;
+}
+
 // One food post, shown as a card.
-function PostCard({ post }: { post: FoodPost }) {
+// `signedIn` decides whether the "All gone" button shows; tapping it calls
+// `onMarkGone`, which lives in the parent so it can update the list.
+function PostCard({
+  post,
+  signedIn,
+  onMarkGone,
+}: {
+  post: FoodPost;
+  signedIn: boolean;
+  onMarkGone: (id: string) => void;
+}) {
   return (
     <li className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm transition hover:shadow-md dark:border-zinc-800 dark:bg-zinc-900">
       <div className="flex items-start justify-between gap-4">
@@ -50,6 +70,19 @@ function PostCard({ post }: { post: FoodPost }) {
       <p className="mt-1 inline-flex items-center gap-1 text-sm font-medium text-blue-600 dark:text-blue-400">
         🍽️ Feeds about {post.servings} {post.servings === 1 ? "person" : "people"}
       </p>
+      <div className="mt-3 flex items-center justify-between">
+        <span className="text-xs text-zinc-400 dark:text-zinc-500">
+          ⏳ {expiresIn(post.postedAt)}
+        </span>
+        {signedIn && (
+          <button
+            onClick={() => onMarkGone(post.id)}
+            className="rounded-full border border-zinc-300 px-3 py-1 text-xs font-medium text-zinc-600 transition hover:border-red-400 hover:text-red-600 dark:border-zinc-700 dark:text-zinc-300 dark:hover:border-red-500 dark:hover:text-red-400"
+          >
+            All gone
+          </button>
+        )}
+      </div>
     </li>
   );
 }
@@ -151,6 +184,20 @@ export default function FoodBoard({ initialPosts }: { initialPosts: FoodPost[] }
   }
 
   const canSubmit = foodName.trim() !== "" && location.trim() !== "";
+
+  // Mark a post as all gone: confirm, tell the database, then remove it from
+  // the on-screen list so it disappears right away.
+  async function handleMarkGone(id: string) {
+    if (!window.confirm("Mark this food as all gone? It'll be removed for everyone.")) {
+      return;
+    }
+    const ok = await markGone(id);
+    if (!ok) {
+      alert("Sorry, couldn't update that. Please try again.");
+      return;
+    }
+    setPosts(posts.filter((p) => p.id !== id));
+  }
 
   return (
     <div className="flex flex-col gap-8">
@@ -271,7 +318,12 @@ export default function FoodBoard({ initialPosts }: { initialPosts: FoodPost[] }
       ) : (
         <ul className="flex flex-col gap-4">
           {posts.map((post) => (
-            <PostCard key={post.id} post={post} />
+            <PostCard
+              key={post.id}
+              post={post}
+              signedIn={user !== null}
+              onMarkGone={handleMarkGone}
+            />
           ))}
         </ul>
       )}

@@ -13,7 +13,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Campus Loop",
+  title: "SJNY Free Bites",
   description: "Find free food happening right now at St. Joseph's University.",
 };
 
